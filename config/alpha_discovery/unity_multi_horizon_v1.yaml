@@ -1,0 +1,87 @@
+version: multi-horizon-alpha-discovery-v1
+experiment_id: unity_multi_horizon_alpha_v1_round1
+official_target: target_jupiter_60
+data_version: v6.0
+baseline:
+  model: LightGBM
+  control: raw_unity_numeric_features
+  benchmark: lgbm_jupiter_60
+  metric_primary: bmc_proxy
+  official_nmmc: unavailable_offline
+horizons_weeks:
+  - 4
+  - 13
+  - 26
+  - 52
+  - 104
+feature_families:
+  temporal:
+    transforms:
+      - hist_rank
+      - rolling_mean
+      - rolling_std
+      - weeks_since_high
+      - weeks_since_low
+  trend_momentum:
+    transforms:
+      - mean_delta
+      - slope
+      - acceleration
+      - reversal
+      - persistence
+  stability_decay:
+    transforms:
+      - staleness
+      - rolling_volatility
+      - missing_rate
+  fundamental:
+    status: planned_sec_pit_audit
+  market_state:
+    status: implemented_diagnostic_only
+    transforms:
+      - dispersion
+      - breadth
+      - correlation_proxy
+      - drift
+  cross_sectional:
+    status: blocked_missing_point_in_time_mapping
+staged_rounds:
+  round_1:
+    purpose: single_horizon_temporal_and_trend_scout
+    candidates:
+      - raw_control
+      - hist_rank_4w
+      - hist_rank_13w
+      - hist_rank_26w
+      - hist_rank_52w
+  round_2:
+    purpose: long_horizon_and_family_confirmation
+    candidates:
+      - hist_rank_104w
+      - mean_delta_4_13w
+      - mean_delta_13_52w
+      - weeks_since_high_52w
+      - staleness
+  round_3:
+    purpose: limited_adjacent_horizon_interactions_only_after_round_1_2
+    candidates:
+      - hist_rank_4w_plus_13w
+      - hist_rank_13w_plus_26w
+      - hist_rank_26w_plus_52w
+      - hist_rank_52w_plus_104w
+validation:
+  chronological: true
+  embargo_eras: 13
+  target_maturity_required: true
+  consumed_periods_allowed_for_diagnostics: true
+  fresh_confirmation_required: true
+  oof_only_for_stacking: true
+  multiple_testing: holm_or_predeclared_family_review
+  alpha_quality_engine: competition.alpha_quality_engine
+  quality_registry: storage/experiments/multi_horizon_alpha_v1_20261107/alpha_quality_engine_v1.json
+production:
+  champion_unchanged: true
+  automatic_upload: false
+  automatic_submission: false
+  automatic_staking: false
+  challenger_mode: shadow_only

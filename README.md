@@ -9,9 +9,7 @@
 ```bash
 python3.10 -m venv .venv
 source .venv/bin/activate
-python -m pip install 'numpy>=1.26,<2.3' 'pandas>=2.2,<3' scipy pyarrow \
-  scikit-learn 'lightgbm>=4.5,<5' 'numerai-tools==0.4.3' numerapi \
-  cloudpickle PyYAML lxml numba pytest matplotlib fsspec requests psutil
+python -m pip install -r requirements-research.txt
 ```
 
 下面两步创建一个多周期研究登记表，再检查实验计划。命令使用新的临时目录，输出可阅读的 Markdown 和机器可读的 JSON。成功时第二条命令输出 `"valid": true`，表示计划通过校验。
@@ -66,7 +64,7 @@ flowchart TD
 
 ## 使用自己的数据
 
-完整研究使用 Numerai 发布的 Unity v6.0 文件。训练和验证各有对应的 benchmark Parquet，特征清单为 `features.json`。中性化诊断还需要同日期、同股票且能精确对齐的 neutralizer。官方原始数据、预测、模型权重和账户快照由运行者单独管理。比赛目标、开放时间和评分配置以对应轮次的官方合约为准。[版本化研究合约](config/tournament_contracts/unity_v6_research_20261105.yaml)
+完整研究使用 Numerai 发布的 Unity v6.0 文件。训练和验证各有对应的 benchmark Parquet，特征清单可以使用仓库附带的 `example-scripts/numerai/v6.0/features.json`，或通过 `NUMERAI_FEATURES_JSON` 指向本地副本。中性化诊断还需要同日期、同股票且能精确对齐的 neutralizer。官方原始数据、预测、模型权重和账户快照由运行者单独管理。比赛目标、开放时间和评分配置以对应轮次的官方合约为准。[版本化研究合约](config/tournament_contracts/unity_v6_research_20261105.yaml)
 
 ```text
 .
@@ -89,13 +87,13 @@ python -m competition.data_governance --root "$PWD" \
   --output "$run_dir/data-audit.json" --markdown "$run_dir/data-audit.md"
 ```
 
-完整准备器 `competition.build_full_data` 要求解析后的数据路径位于 `/data-hk` 下，下载准备阶段检查至少 10 GiB 可用空间。历史训练配置还引用了原研究机的绝对路径。迁移训练时，先复制配置，再设置自己的数据、benchmark、输出目录和日期区间。训练入口从 `example-scripts/numerai/` 运行，可用以下命令查看参数。[准备器](competition/build_full_data.py) · [训练配置实例](experiments/unity_tabm_smoke/config.json)
+完整准备器 `competition.build_full_data` 将输入和派生文件写入 `--data-dir`，并检查至少 10 GiB 可用空间。训练配置使用相对路径，实际运行时按本地数据挂载调整。迁移训练时，先复制配置，再设置自己的数据、benchmark、输出目录和日期区间。训练入口从 `example-scripts/numerai/` 运行，可用以下命令查看参数。[准备器](competition/build_full_data.py) · [训练配置实例](experiments/unity_tabm_smoke/config.json)
 
 ```bash
 (cd example-scripts/numerai && python -m agents.code.modeling --help)
 ```
 
-根测试套件由 `python -m pytest -q` 启动，收集范围为 `competition/tests/`。完整执行需要真实特征清单、训练面板和历史审计产物。在纯源码检出中，有横截面模块会在测试收集阶段读取 `storage/datasets/v6.0/features.json`。首次验证可使用快速开始中的四个测试文件。神经网络用例还需要 CPU PyTorch。[测试配置](pytest.ini) · [CPU 实验依赖](example-scripts/numerai/agents/experiments/jupiter_nn_cpu_20261104/requirements-cpu.txt)
+根测试套件由 `python -m pytest -q` 启动，收集范围为 `competition/tests/`。与真实数据相关的集成测试需要本地训练面板和历史审计产物，纯源码检出可先运行快速开始中的四个测试文件。神经网络用例还需要按运行环境单独安装 CPU PyTorch。[测试配置](pytest.ini)
 
 ## 已有证据
 
@@ -118,7 +116,7 @@ python -m competition.data_governance --root "$PWD" \
 2. 通过模型准入检查后，使用 `competition.package_model` 在 **Python 3.13** 中打包。它启动隔离解释器，读取标准输入与期望预测，检查索引、数值范围、逐行误差、时间与内存。只使用受信的模型包。
 3. 已上传且通过 Numerai 验证的模型，可由 `competition.activate_model_upload` 检查轮次、运行时、模型槽位及激活条件；实际激活是独立的显式操作。只读成绩单使用运行环境中的 `NUMERAI_MCP_AUTH`，以及调用者提供的 `--model-name` 和本地 `--output`。[激活逻辑](competition/activate_model_upload.py) · [准入要求](docs/operations/PRODUCTION_PROMOTION_GATE.md)
 
-第 1404 轮的历史影子快照覆盖 7,075 只证券。提交被选中、模型包通过技术验证、收到临时数值和官方结算是不同事件。该轮归档缺少将已选提交绑定到特定本地模型哈希的证据。下一次比较首先要保留这种关联，再在标签成熟后检验完整历史候选的前瞻增量。
+历史轮次的影子覆盖记录不能单独证明线上模型与本地候选之间的血缘关系。每次比较都应同时保存模型包哈希、预测哈希、轮次合约和提交标识，并在目标成熟后检验前瞻增量。
 
 ## 运行、诊断和恢复
 
@@ -130,7 +128,7 @@ python -m competition.data_governance --root "$PWD" \
 | 影子运行中断 | 预测和 JSON 清单分开写入。重用前核对两者是否齐全，并校验股票支持、轮次、版本和哈希。对不完整目录，使用新的输出目录重跑。成绩单区分临时分数和已结算分数。[快照校验](competition/shadow_challenger.py) · [成绩单](competition/live_scorecard.py) |
 | 账户操作 | 离线研究无需凭据。只读成绩单和激活命令从运行环境读取认证信息。门限模块检查目标、版本、运行时、已分配状态和 webhook 冲突，只有显式激活命令可请求远端变更。成绩单可能含账户信息，应存放于受控目录。[激活门限](competition/model_upload_gate.py) |
 
-本项目以一次性 Python CLI 为运行单位。主要诊断接口是进程退出码、JSON 清单、逐期分数和标准输出。历史设计中的 Hybrid 外部提交仍是规划项。根目录缺少端到端 CI、统一环境锁、定时服务、自动告警及经演练的备份恢复流程。数据和模型包由运行者另行备份，Git 仅保存源码无法重建全部历史实验证据。
+本项目以一次性 Python CLI 为运行单位。主要诊断接口是进程退出码、JSON 清单、逐期分数和标准输出。历史设计中的 Hybrid 外部提交仍是规划项。根目录缺少端到端 CI、统一锁文件、定时服务、自动告警及经演练的备份恢复流程。数据和模型包由运行者另行备份，Git 仅保存源码，无法重建全部历史实验证据。
 
 ## 后续工作
 
@@ -140,4 +138,4 @@ python -m competition.data_governance --root "$PWD" \
 
 进一步阅读可从架构盘点、数据治理和实验登记进入。贡献新实验时，应同时记录输入版本、训练截止日、验证折、证券覆盖和配对结果。[架构盘点](docs/architecture/COMPONENT_INVENTORY.md) · [数据治理](docs/data/DATA_GOVERNANCE.md) · [研究登记](docs/research/ALPHA_DISCOVERY_ENGINE.md)
 
-项目使用了 Numerai `example-scripts` 的代码及本地扩展。上游代码保留 Numerai 的 MIT 版权声明，第一方研究代码在项目根目录尚无单独的许可证声明。[上游项目](https://github.com/numerai/example-scripts) · [上游许可证](example-scripts/LICENSE.txt)
+项目使用了上游 `example-scripts` 的代码及本地扩展。上游目录保留其 MIT 版权声明，第一方研究代码沿用仓库现有的版权边界，未在根目录追加新的许可证声明。公开发布前请按实际分发范围补充许可证和第三方归属说明。[上游项目](https://github.com/numerai/example-scripts) · [上游许可证](example-scripts/LICENSE.txt)

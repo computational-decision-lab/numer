@@ -1,0 +1,19 @@
+# Local SEC collection and generated feature artifacts.
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+/raw/
+/data/
+/features/
+/mappings/
+.mailtm_account.json
+sec_user_agent_email.txt
+*.parquet
+*.csv
+*.json
+*.jsonl
+*.ndjson
+*.htm
+*.html
+*.xml

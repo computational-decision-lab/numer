@@ -1,0 +1,83 @@
+version: "unity-history-feature-contract-v2"
+status: "research_only"
+purpose: >-
+  Define the first causal Unity historical feature expansion.  This contract
+  freezes feature membership and missing-value semantics before any predictive
+  experiment; it does not claim that the transforms have Alpha value.
+
+source:
+  dataset_version: "v6.0"
+  feature_manifest: "storage/datasets/v6.0/features.json"
+  feature_set: "medium"
+  base_feature_count_declared: 351
+  numeric_feature_count_after_exclusion: 350
+  id_columns: ["numerai_ticker", "date"]
+  exclude_features:
+    - "feature_country"
+  target: "target_jupiter_60"
+
+transforms:
+  - name: "hist_rank_52w"
+    description: "Empirical CDF of the current value in the same ticker's trailing 52 calendar-week window."
+    window_weeks: 52
+    include_current_observation: true
+  - name: "mean_delta_13_52w"
+    description: "Trailing 13-calendar-week mean minus trailing 52-calendar-week mean."
+    short_window_weeks: 13
+    long_window_weeks: 52
+    include_current_observation: true
+  - name: "weeks_since_high_52w"
+    description: "Elapsed weeks since the most recent high in the trailing 52-calendar-week window."
+    window_weeks: 52
+    include_current_observation: true
+  - name: "staleness_w"
+    description: "Elapsed weeks since the last finite value change for the same ticker."
+    include_current_observation: true
+
+point_in_time:
+  ordering: ["numerai_ticker", "date"]
+  rule: "current observation and earlier observations for the same ticker only"
+  window_unit: "calendar_weeks"
+  window_rule: "current weekly era plus the preceding N-1 weeks; input rows selected by UTC date"
+  elapsed_week_rule: "floor(elapsed_UTC_days / 7)"
+  embargo_for_target_evaluation_weeks: 13
+  feature_country_handling: "excluded_from_numeric_transform"
+  normalization: "pending_official_v6_confirmation"
+  binning: "pending_official_v6_confirmation"
+  no_future_fill: true
+
+missing_values:
+  short_history: "retain_null_until_full_calendar_span_and_min_periods"
+  default_min_periods: 52
+  min_periods_unit: "finite observations inside the calendar-week window"
+  feature_missing: "ignore_in_rolling_numeric_statistics"
+  staleness_after_missing: "reset_until_next_finite_observation"
+  target_missing: "exclude_from_matured_score_only"
+
+execution:
+  reference_backend: "competition.historical_feature_factory:reference"
+  accelerator_backend: "competition.historical_feature_factory:binned_numba"
+  auto_dispatch: >-
+    Use the binned accelerator only when every selected numeric column is
+    complete, integral and within 0..4; otherwise use the reference backend.
+  chunk_size_features: 16
+  dates_per_chunk: 52
+  temporal_warmup_weeks: 51
+  staleness_state: "carried_between_output_date_blocks"
+  output_format: "parquet"
+  manifest_required: true
+
+validation_gates:
+  - "synthetic causal tests pass"
+  - "accelerator matches reference on identical input"
+  - "medium feature schema and runtime benchmark recorded"
+  - "all four transforms are evaluated from frozen OOF predictions"
+  - "no consumed period is used for feature or weight selection"
+  - "NCORR/NMMC availability and official score configuration are recorded"
+
+known_limits:
+  - "The binned accelerator is an implementation optimization, not evidence of predictive value."
+  - "The one-shot transform and feature-only chunk writer still load the full row table; use temporal feature tiles for large panels."
+  - "The complete row-panel benchmark covers only the first 16 of 350 medium numerical features; remaining feature export cost is not measured."
+  - "Per-date normalization/binning semantics are not inferred from this contract and remain a release gate."
+  - "Input must include sufficient prehistory; a ticker's missing eras do not extend the calendar window."

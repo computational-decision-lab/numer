@@ -1,0 +1,57 @@
+contract_version: "unity-v6-research-v1"
+status: "research_only_until_cutover_recheck"
+tournament: 8
+
+# Compatibility entry point. The dated, versioned contract under
+# config/tournament_contracts/ is authoritative for audit artifacts.
+
+# This file is the local contract for research.  It is deliberately not a
+# submission credential and it does not hard-code the live payout multipliers.
+# The round API is authoritative for the active target, payout and timing.
+data:
+  version: "v6.0"
+  target: "target_jupiter_60"
+  id_columns: ["numerai_ticker", "date"]
+  feature_manifest: "storage/datasets/v6.0/features.json"
+  feature_set: "all"
+  benchmark_column: "lgbm_jupiter_60"
+  benchmark_files:
+    - "storage/datasets/v6.0/train_benchmark_models.parquet"
+    - "storage/datasets/v6.0/validation_benchmark_models.parquet"
+  neutralizer_files:
+    - "storage/datasets/v6.0/validation_neutralizer.parquet"
+    - "storage/datasets/v6.0/live_neutralizer.parquet"
+  live_files:
+    - "storage/datasets/v6.0/live.parquet"
+    - "storage/datasets/v6.0/live_benchmark_models.parquet"
+
+point_in_time:
+  rule: "available_at < prediction_date"
+  target_horizon_business_days: 60
+  initial_embargo_weeks: 13
+  availability_fields:
+    - "acceptance_datetime"
+    - "first_seen_at"
+    - "conservative_available_at"
+  source_hash_required: true
+
+evaluation:
+  authoritative_source: "current_round_api"
+  required_scores: ["NCORR", "NMMC", "neutral_churn"]
+  diagnostic_scores: ["NBMC", "CORR", "drawdown", "block_bootstrap"]
+  nmmc_unavailable_is_error: false
+  benchmark_contribution_is_not_nmmc: true
+
+deployment:
+  core_channel: "hosted_model_upload"
+  hybrid_channel: "external_server_api_submission"
+  automatic_upload: false
+  automatic_submission: false
+  automatic_staking: false
+  external_network_in_hosted_predict: false
+  hosted_predict_interface: "predict(live_features, live_benchmark_models)"
+
+provenance:
+  preserve_revealed_holdout: true
+  do_not_use_temporary_email_or_ip_rotation: true
+  secret_logging: false

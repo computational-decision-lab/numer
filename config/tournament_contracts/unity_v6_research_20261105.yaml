@@ -1,0 +1,55 @@
+contract_version: "unity-v6-research-v1"
+effective_status: "unverified_for_live_cutover"
+effective_date: "2026-11-05"
+tournament: 8
+source_of_truth: "current_round_api"
+last_verified_utc: "2026-11-05T14:50:36Z"
+
+data:
+  version: "v6.0"
+  target: "target_jupiter_60"
+  id_columns: ["numerai_ticker", "date"]
+  feature_manifest: "storage/datasets/v6.0/features.json"
+  feature_schema_hash: "ee6c00bc9d5cb78aaab986630138512945301a3c588865ad61da5d0dea5ff634"
+  feature_set: "all"
+  benchmark_column: "lgbm_jupiter_60"
+  label_horizon_business_days: 60
+  train: "storage/datasets/v6.0/train.parquet"
+  validation: "storage/datasets/v6.0/validation.parquet"
+  train_benchmark: "storage/datasets/v6.0/train_benchmark_models.parquet"
+  validation_benchmark: "storage/datasets/v6.0/validation_benchmark_models.parquet"
+  live: "storage/datasets/v6.0/live.parquet"
+  live_benchmark: "storage/datasets/v6.0/live_benchmark_models.parquet"
+  validation_neutralizer: "storage/datasets/v6.0/validation_neutralizer.parquet"
+  live_neutralizer: "storage/datasets/v6.0/live_neutralizer.parquet"
+
+point_in_time:
+  rule: "available_at < prediction_date"
+  initial_embargo_weeks: 13
+  availability_fields: ["acceptance_datetime", "first_seen_at", "conservative_available_at"]
+  source_hash_required: true
+
+scoring:
+  authoritative_source: "current_round_api"
+  required_metrics: ["NCORR", "NMMC", "neutral_churn"]
+  diagnostic_metrics: ["NBMC", "CORR", "drawdown", "block_bootstrap"]
+  payout_configuration: "unverified_until_active_v6_round"
+  bmc_is_nmmc: false
+  nbmc_is_nmmc: false
+
+deployment:
+  core_channel: "hosted_model_upload"
+  hybrid_channel: "external_server_api_submission"
+  hosted_interface: "predict(live_features, live_benchmark_models)"
+  python_runtime: "recheck_from_authenticated_read_only_api"
+  internet_in_hosted_runtime: false
+  automatic_upload: false
+  automatic_submission: false
+  automatic_staking: false
+
+governance:
+  preserve_revealed_holdout: true
+  consumed_periods: "experiments/consumed_periods.yaml"
+  immutable_raw_inputs: true
+  no_temporary_email_or_ip_rotation: true
+  no_secret_logging: true

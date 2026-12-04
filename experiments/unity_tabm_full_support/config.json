@@ -1,0 +1,52 @@
+{
+  "data": {
+    "data_version": "v6.0",
+    "feature_set": "medium",
+    "target_col": "target_jupiter_60",
+    "era_col": "era",
+    "id_col": "id",
+    "full_data_path": "../../storage/experiments/multi_horizon_alpha_v1_20261107/multi_horizon_dataset.parquet",
+    "benchmark_data_path": "v6.0/jupiter_cpu/development_benchmark.parquet",
+    "benchmark_model": "lgbm_jupiter_60",
+    "embargo_eras": 13
+  },
+  "preprocessing": {
+    "nan_missing_all_twos": false,
+    "missing_value": 2.0
+  },
+  "model": {
+    "type": "TabMRegressor",
+    "params": {
+      "ensemble_size": 4,
+      "width": 32,
+      "depth": 1,
+      "dropout": 0.0,
+      "learning_rate": 0.005,
+      "weight_decay": 0.01,
+      "epochs": 2,
+      "batch_size": 2048,
+      "random_state": 20261107,
+      "n_threads": 1
+    },
+    "x_groups": ["features"],
+    "excluded_features": ["feature_country"]
+  },
+  "training": {
+    "max_train_samples": 150000,
+    "sample_seed": 20261107,
+    "cv": {
+      "enabled": true,
+      "embargo": 13,
+      "min_train_size": 100,
+      "folds": [
+        {"validation_start": 836, "validation_end": 939},
+        {"validation_start": 940, "validation_end": 1096}
+      ]
+    }
+  },
+  "output": {
+    "output_dir": "../../local_research/experiments/unity_tabm_full_support/output",
+    "results_name": "tabm_full_support",
+    "baselines_dir": "agents/baselines"
+  }
+}
