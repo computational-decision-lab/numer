@@ -1,10 +1,12 @@
-# Numerai Classic Alpha 研究
+# Numerai Classic Alpha Research
 
-这个项目供量化研究员比较股票横截面预测信号，也供维护者复现候选模型并核对真实轮次的执行记录。研究问题是，用预测时点可见的数据预测 Numerai Classic 的 Jupiter-60 目标，哪些信号能在公开基准之外提供可复现的增量？60 个交易日的目标存在结算延迟，模型验证因此分为历史逐期回放和保存真实轮次预测、待标签成熟后再评分两个阶段。
+**English** · [简体中文](README.zh-CN.md)
 
-## 快速开始
+This project helps quantitative researchers compare cross-sectional equity signals and helps maintainers reproduce candidate models and review their execution in live rounds. It asks which signals add reproducible predictive value beyond the public benchmark for Numerai Classic's Jupiter-60 target using information available at prediction time. The target spans 60 trading days. Validation combines chronological historical replay with snapshots of live-round predictions that can be scored after their labels mature.
 
-在仓库根目录执行以下命令。研究环境使用 Linux 和 Python 3.10，LightGBM 的 Linux wheel 需要系统提供 OpenMP 运行库（例如 Ubuntu 的 `libgomp1`）。Hosted 模型打包另用 Python 3.13。
+## Quick start
+
+Run the following commands from the repository root. The research environment uses Linux and Python 3.10. The Linux LightGBM wheel requires an OpenMP runtime such as `libgomp1` on Ubuntu. Hosted model packaging uses Python 3.13.
 
 ```bash
 python3.10 -m venv .venv
@@ -12,7 +14,7 @@ source .venv/bin/activate
 python -m pip install -r requirements-research.txt
 ```
 
-下面两步创建一个多周期研究登记表，再检查实验计划。命令使用新的临时目录，输出可阅读的 Markdown 和机器可读的 JSON。成功时第二条命令输出 `"valid": true`，表示计划通过校验。
+Create a multi-horizon research registry and validate an experiment plan. The commands write Markdown and JSON to a temporary directory. The second command reports `"valid": true` when the plan passes validation.
 
 ```bash
 run_dir=$(mktemp -d)
@@ -23,7 +25,7 @@ python -m competition.alpha_discovery_engine plan \
   --output "$run_dir/plan.json"
 ```
 
-用合成数据检查特征因果性、OOF（样本外预测）记录、回放评分和影子预测。以下测试可在没有研究归档的检出中运行。
+Use synthetic fixtures to check that features use only data available at prediction time, out-of-fold (OOF) records are valid, replay scoring is aligned, and shadow snapshots preserve their provenance. These tests run in a checkout without the research archives.
 
 ```bash
 python -m pytest -q competition/tests/test_historical_feature_factory.py \
@@ -32,110 +34,111 @@ python -m pytest -q competition/tests/test_historical_feature_factory.py \
   competition/tests/test_shadow_runner.py::test_shadow_snapshot_loader_rejects_modified_prediction_file
 ```
 
-## 从数据到预测
+## From data to predictions
 
 ```mermaid
 flowchart TD
-    U["Unity v6 特征、目标、公开 benchmark"] --> D["数据合约与标签成熟度审计"]
-    S["SEC 申报、历史标识与公开时间"] --> P["PIT 映射与覆盖审计"]
-    D --> F["按证券和日期生成历史特征"]
-    F --> V["时间顺序训练与验证"]
-    P -. 候选特征组 .-> V
-    V --> O["各折的 OOF 预测与数据版本"]
-    D --> E["按同一组股票和日期评分"]
+    U["Unity v6 features, labels and public benchmark"] --> D["Data contract and target maturity audit"]
+    S["SEC filings, historical identifiers and release times"] --> P["Point-in-time mapping and coverage audit"]
+    D --> F["Historical features by security and date"]
+    F --> V["Chronological training and validation"]
+    P -. candidate feature groups .-> V
+    V --> O["Per-fold OOF predictions and data versions"]
+    D --> E["Scoring on matched securities and dates"]
     O --> E
-    E --> R["逐期贡献、配对区块自助法、研究决策"]
-    R -. 经验证的候选 .-> H["真实轮次影子预测与快照"]
-    H -. 通过准入并获批准 .-> B["模型打包与独立推理校验"]
+    E --> R["Per-era contribution, paired block bootstrap and research decisions"]
+    R -. validated candidates .-> H["Live-round shadow predictions and snapshots"]
+    H -. promotion criteria and approval .-> B["Model packaging and isolated inference checks"]
     B -. Hosted Model Upload .-> N["Numerai Classic"]
-    N --> C["只读成绩单与结算状态"]
+    N --> C["Read-only scorecard and settlement status"]
 ```
 
-系统由可独立调用的 Python 模块组成。Pandas 和 NumPy 负责横截面与时间序列运算，PyArrow 分批读写 Parquet；JSON 清单记录特征、模型、预测及其 SHA-256。研究快照存放在文件系统，运行快速示例无需数据库服务。
+Independent Python modules expose the research and operations workflows as CLI commands. Pandas and NumPy handle cross-sectional and time-series operations. PyArrow reads and writes Parquet in batches. JSON manifests record the features, models, predictions and associated SHA-256 hashes. Research snapshots live on the filesystem. The quick start requires only the Python environment and checked-in source.
 
-| 模块及状态 | 代码中的职责 | 入口或说明 |
+| Component and status | Implementation | Entry points and documentation |
 | --- | --- | --- |
-| 数据合约 · 已实现 | 用 `numerai_ticker`、`date` 对齐原始面板，检查特征集合、有效标签覆盖和已使用的时间段 | [数据合约](config/tournament_contract.yaml) · [标签成熟度](competition/target_maturity.py) · [已使用期间](experiments/consumed_periods.yaml) |
-| 历史特征 · 已实现，预测价值待验证 | 按证券计算自身历史排名、13/52 周均值差、距高点时间和陈旧度。多周期实验支持 4、13、26、52、104 周，长窗口受有效历史覆盖约束 | [历史特征工厂](competition/historical_feature_factory.py) · [多周期配置](config/alpha_discovery/unity_multi_horizon_v1.yaml) |
-| 训练 · 已实现，神经网络为实验候选 | LightGBM 作为树模型基线，Ridge 提供线性对照，PyTorch 表格网络及 TabM 风格模型可选。扩展窗口按时间切折，折间隔离和采样由各实验配置决定 | [模型工厂](example-scripts/numerai/agents/code/modeling/utils/model_factory.py) · [交叉验证](example-scripts/numerai/agents/code/modeling/utils/numerai_cv.py) |
-| OOF 与评分 · 离线已实现，官方结算依赖赛事 | 保存带版本、折和来源的预测，在相同 `(id, date, era)` 上逐期评分。配对区块自助法保留相邻时期的相关性 | [OOF 存储](docs/research/OOF_PREDICTION_STORE.md) · [回放评分](competition/unified_replay_audit.py) · [中性化评分](competition/neutralized_scoring.py) |
-| SEC 基本面 · 部分实现 | 分别审计历史 ticker/CIK 映射、申报接受时间、财务数据版本和覆盖率。完整股票池仍缺逐时点验证的映射和增量证据 | [SEC 数据审计](docs/audits/SEC_PIPELINE_AUDIT.md) · [PIT 特征合约](docs/research/PIT_FEATURE_STORE.md) |
-| 影子推理、打包和监控 · 已实现 | 对齐 Champion 和 Challenger 的股票和日期，保存预测及清单。在独立进程核对标准预测，从官方 API 读取提交和结算记录 | [影子推理](competition/run_prospective_shadow.py) · [打包](competition/package_model.py) · [只读成绩单](competition/live_scorecard.py) |
+| Data contracts · Implemented | Aligns source panels by `numerai_ticker` and `date`, then checks feature sets, target coverage and previously used periods | [Data contract](config/tournament_contract.yaml) · [Target maturity](competition/target_maturity.py) · [Consumed periods](experiments/consumed_periods.yaml) |
+| Historical features · Implemented, predictive value under study | Computes own-history ranks, 13/52-week mean differences, time since a high and signal staleness per security. Multi-horizon experiments support 4, 13, 26, 52 and 104 weeks, subject to history coverage | [Feature factory](competition/historical_feature_factory.py) · [Multi-horizon configuration](config/alpha_discovery/unity_multi_horizon_v1.yaml) |
+| Training · Implemented, neural candidates experimental | Uses LightGBM as the tree baseline and Ridge as the linear control. PyTorch tabular networks and a TabM-style model are optional. Experiment configurations determine the chronological folds, embargoes and sampling | [Model factory](example-scripts/numerai/agents/code/modeling/utils/model_factory.py) · [Cross-validation](example-scripts/numerai/agents/code/modeling/utils/numerai_cv.py) |
+| OOF and scoring · Offline implemented, settlement external | Stores predictions with versions, folds and provenance. Scores each era on matched `(id, date, era)` keys. The paired block bootstrap resamples adjacent eras together | [OOF store](docs/research/OOF_PREDICTION_STORE.md) · [Replay scoring](competition/unified_replay_audit.py) · [Neutralized scoring](competition/neutralized_scoring.py) |
+| SEC fundamentals · Partially implemented | Audits historical ticker-to-CIK mappings, filing acceptance times, financial data versions and coverage. Mapping coverage at each prediction timestamp and incremental value across the full eligible universe remain unverified | [SEC pipeline audit](docs/audits/SEC_PIPELINE_AUDIT.md) · [Point-in-time feature contract](docs/research/PIT_FEATURE_STORE.md) |
+| Shadow inference, packaging and monitoring · Implemented | Aligns incumbent and candidate predictions by security and date, saves snapshots with manifests, checks reference predictions in an isolated process, and reads submission and settlement records from Numerai | [Shadow inference](competition/run_prospective_shadow.py) · [Packaging](competition/package_model.py) · [Read-only scorecard](competition/live_scorecard.py) |
 
-## 使用自己的数据
+## Working with Numerai data
 
-完整研究使用 Numerai 发布的 Unity v6.0 文件。训练和验证各有对应的 benchmark Parquet，特征清单可以使用仓库附带的 `example-scripts/numerai/v6.0/features.json`，或通过 `NUMERAI_FEATURES_JSON` 指向本地副本。中性化诊断还需要同日期、同股票且能精确对齐的 neutralizer。官方原始数据、预测、模型权重和账户快照由运行者单独管理。比赛目标、开放时间和评分配置以对应轮次的官方合约为准。[版本化研究合约](config/tournament_contracts/unity_v6_research_20261105.yaml)
+Full research runs use Numerai's Unity v6.0 files, with separate benchmark Parquet files for training and validation. Multi-horizon validation can use the checked-in feature manifest or a local copy specified by `NUMERAI_FEATURES_JSON`. Neutralized diagnostics also require neutralizer data that aligns exactly by date and security. Operators manage raw datasets, predictions, model weights and account snapshots locally. Use the official contract for the relevant round to confirm its target, opening time and scoring configuration. [Feature manifest](example-scripts/numerai/v6.0/features.json) · [Versioned research contract](config/tournament_contracts/unity_v6_research_20261105.yaml)
 
 ```text
 .
-├── competition/                          研究、评分、影子推理与打包的 CLI
-│   └── tests/                            主测试套件
-├── config/                               数据合约、特征和实验登记配置
-├── experiments/                          已使用期间清单与模型配置实例
+├── competition/                          Research, scoring, shadow inference and packaging CLIs
+│   └── tests/                            Main test suite
+├── config/                               Data contracts, feature settings and experiment registries
+├── experiments/                          Consumed periods and example training configurations
 ├── example-scripts/
-│   ├── numerai/agents/                   训练入口、模型工厂、评估和测试
-│   └── signals/sec_fundamental/          SEC 客户端、PIT 特征与验证
-└── docs/                                 设计说明、研究记录和运维文档
+│   ├── numerai/agents/                   Training entry point, models, evaluation and tests
+│   └── signals/sec_fundamental/          SEC client, point-in-time features and validation
+└── docs/                                 Design notes, research records and operations
 ```
 
-完整运行另需 `storage/datasets/v6.0/` 的数据，以及相应实验的 `local_research/` 和 `research-runs/` 归档。下载的原始输入、准备后的面板和 OOF/轮次预测具有不同的生命周期。带标签的 OOF 写入要求显式提供成熟截止日。其主键是 `(date, numerai_ticker, model_id, model_version)`，每条记录还带验证折、实验编号、数据快照哈希和特征模式哈希。[OOF 写入合约](competition/oof_store.py)
+Full runs also need the datasets under `storage/datasets/v6.0/` and any required archives under `local_research/` and `research-runs/`. Downloaded inputs, prepared panels and OOF or live-round predictions have separate lifecycles. Labeled OOF writes require an explicit target maturity cutoff. The key is `(date, numerai_ticker, model_id, model_version)`. Each record also carries a validation fold, experiment ID, data snapshot hash and feature schema hash. [OOF write contract](competition/oof_store.py)
 
-已有数据的环境可先运行只读合约审计。输出中的文件存在性、日期范围和缺失项可用来定位输入问题。
+Run the read-only contract audit to check data readiness. It locates the local manifest and Parquet files from the research contract and reports file presence and available date ranges.
 
 ```bash
+run_dir=$(mktemp -d)
 python -m competition.data_governance --root "$PWD" \
   --output "$run_dir/data-audit.json" --markdown "$run_dir/data-audit.md"
 ```
 
-完整准备器 `competition.build_full_data` 将输入和派生文件写入 `--data-dir`，并检查至少 10 GiB 可用空间。训练配置使用相对路径，实际运行时按本地数据挂载调整。迁移训练时，先复制配置，再设置自己的数据、benchmark、输出目录和日期区间。训练入口从 `example-scripts/numerai/` 运行，可用以下命令查看参数。[准备器](competition/build_full_data.py) · [训练配置实例](experiments/unity_tabm_smoke/config.json)
+The full data preparer, `competition.build_full_data`, writes downloaded inputs and derived panels under `--data-dir` and checks for at least 10 GiB of free space. To run training on another machine, copy an example configuration and set the data and benchmark paths, output location and date ranges for the local environment. Run the training entry point from `example-scripts/numerai/`. [Data preparer](competition/build_full_data.py) · [Example training configuration](experiments/unity_tabm_smoke/config.json)
 
 ```bash
 (cd example-scripts/numerai && python -m agents.code.modeling --help)
 ```
 
-根测试套件由 `python -m pytest -q` 启动，收集范围为 `competition/tests/`。与真实数据相关的集成测试需要本地训练面板和历史审计产物，纯源码检出可先运行快速开始中的四个测试文件。神经网络用例还需要按运行环境单独安装 CPU PyTorch。[测试配置](pytest.ini)
+`python -m pytest -q` collects the root test suite from `competition/tests/`. Integration tests that exercise real data require local training panels and historical audit artifacts. The quick-start tests cover a source-only checkout. Neural model tests also require a separate CPU PyTorch installation that matches the environment. [Test configuration](pytest.ini)
 
-## 已有证据
+## Research evidence
 
-2026-11-23 统一回放重新对齐了 2019–2023 年的 261 个周度 era，共 534,528 条记录，每期 2,048 条。下表先逐期评分，再取均值。BMC proxy 衡量相对于公开 `lgbm_jupiter_60` benchmark 的贡献；官方 NMMC 需要 Numerai Meta Model 和对应轮次的官方结果。
+The November 23, 2026 replay matched 261 weekly eras from 2019 through 2023, with 534,528 records at 2,048 per era. The table reports means of per-era scores. BMC proxy estimates contribution relative to the public `lgbm_jupiter_60` benchmark. Official NMMC requires the Numerai Meta Model and the applicable round's official scoring inputs.
 
-| 相同样本上的回放 | CORR | BMC proxy | 最近 200 期 BMC proxy |
+| Replay on matched samples | CORR | BMC proxy | BMC proxy, latest 200 eras |
 | --- | ---: | ---: | ---: |
-| 公开 benchmark | 0.039187 | 0.000000 | 0.000000 |
-| 完整历史 K512 | 0.028776 | 0.007867 | 0.010899 |
+| Public benchmark | 0.039187 | 0.000000 | 0.000000 |
+| Full-history K512 | 0.028776 | 0.007867 | 0.010899 |
 | Weekly 2048 | 0.028488 | 0.004022 | 0.006437 |
-| 同支持 residual 候选 | 0.019342 | 0.008198 | 0.010170 |
+| Matched-support residual candidate | 0.019342 | 0.008198 | 0.010170 |
 
-完整历史 K512 相对 weekly 的配对 BMC 差为 **+0.003845**，13 期区块自助法的 95% 区间为 **[+0.001279, +0.006816]**，两折方向一致。扩大到 1,723,491 条完整横截面记录后，差值为 +0.003809。K512 与 residual 的差值区间跨零。这个已使用的开发期支持继续比较训练配方；前瞻增量、已结算 NMMC 和 Top 1% 排名仍需各自的线上证据。[回放实现](competition/unified_replay_audit.py) · [已使用期间审计](docs/audits/CONSUMED_PERIODS_AUDIT.md)
+Full-history K512 led Weekly 2048 by **+0.003845** in paired BMC proxy. The 95% interval from a 13-era block bootstrap was **[+0.001279, +0.006816]**, with the same direction in both folds. On 1,723,491 records covering the full cross-section, the difference was +0.003809. The interval for K512 versus the residual candidate crossed zero. This consumed development period supports comparisons between training recipes. Prospective lift, settled NMMC and a Top 1% rank each require corresponding live evidence. [Replay implementation](competition/unified_replay_audit.py) · [Consumed-period audit](docs/audits/CONSUMED_PERIODS_AUDIT.md)
 
-**输入校验的已知缺口**　回放的 `validate_support` 将 `id` 和 `date` 转成字符串后再判空。在两行合成数据中，分别将其中一行的 `id` 或 `date` 置为 `None`，两种输入都能通过该检查。11 月 23 日登记的六个输入 Parquet 中，已有标识、日期和 era 列的所有行组均报告零个 null。接入新的预测文件时仍应在类型转换前核验原始键。[校验实现](competition/unified_replay_audit.py)
+**Known validation gap.** The replay's `validate_support` converts `id` and `date` to strings before checking for missing values. In a two-row synthetic frame, `None` passed the check when placed in either field. On November 23, the six registered input Parquet files reported zero nulls across row groups for the identifier, date and era columns they contained. Validate raw keys before converting types when introducing new prediction files. [Support validation](competition/unified_replay_audit.py)
 
-## 影子运行与发布
+## Shadow runs and release
 
-1. 为新轮次取得带日期的合约与 live 文件。运行 `competition.run_prospective_shadow` 时显式传入本轮输入、特征清单、自己的 Champion 标识和 Challenger bundle。输出包括预测 Parquet、清单及覆盖率比较。
-2. 通过模型准入检查后，使用 `competition.package_model` 在 **Python 3.13** 中打包。它启动隔离解释器，读取标准输入与期望预测，检查索引、数值范围、逐行误差、时间与内存。只使用受信的模型包。
-3. 已上传且通过 Numerai 验证的模型，可由 `competition.activate_model_upload` 检查轮次、运行时、模型槽位及激活条件；实际激活是独立的显式操作。只读成绩单使用运行环境中的 `NUMERAI_MCP_AUTH`，以及调用者提供的 `--model-name` 和本地 `--output`。[激活逻辑](competition/activate_model_upload.py) · [准入要求](docs/operations/PRODUCTION_PROMOTION_GATE.md)
+1. Obtain a dated round contract and live data. Pass the round inputs, feature manifest, incumbent model identifier and candidate bundle to `competition.run_prospective_shadow`. It writes prediction Parquet files, manifests and a coverage comparison.
+2. After the candidate passes promotion review, package it with `competition.package_model` under **Python 3.13**. It starts an isolated interpreter and checks prediction indices, value ranges, per-row error, runtime and memory against reference inputs and predictions. Use trusted model bundles.
+3. For an upload that Numerai has already validated, `competition.activate_model_upload` checks the round, runtime, model slot and activation conditions. Activation requires the explicit `--activate` flag. The read-only scorecard uses `NUMERAI_MCP_AUTH` from the environment, a user-supplied `--model-name` and a local `--output` path. [Activation logic](competition/activate_model_upload.py) · [Promotion criteria](docs/operations/PRODUCTION_PROMOTION_GATE.md)
 
-历史轮次的影子覆盖记录不能单独证明线上模型与本地候选之间的血缘关系。每次比较都应同时保存模型包哈希、预测哈希、轮次合约和提交标识，并在目标成熟后检验前瞻增量。
+Establish lineage between a local candidate and a hosted submission by recording the bundle hash, prediction hash, round contract and submission identifier together. Assess prospective lift after target maturity.
 
-## 运行、诊断和恢复
+## Operations, diagnostics and recovery
 
-| 场景 | 可观察的证据和处理方式 |
+| Scenario | Observable evidence and recovery |
 | --- | --- |
-| 再次运行数据准备 | 准备器在临时目录构建面板，再重命名为最终目录。重跑时逐项检查来源清单、参数、行数和 SHA-256。验证失败会保留现场，使用新目录重新准备即可。[数据准备器](competition/build_full_data.py) |
-| SEC 限流或短时断线 | 客户端要求 `SEC_USER_AGENT` 含应用名称和可联系邮箱。默认请求超时 30 秒，网络错误、HTTP 429 和 5xx 有限次重试，支持 `Retry-After`。落盘缓存使用同目录临时文件和原子替换。[SEC 客户端](example-scripts/signals/sec_fundamental/sec_client.py) |
-| 检查推理成本 | 2026-11-19 的 weekly K512 打包报告记录了本地隔离进程在 Python 3.13.18、LightGBM 4.7.0 下处理 4,096 行样本。预测用时 **3.37 秒**，进程内核验用时 **4.32 秒**，峰值 RSS **224.6 MiB**，最大绝对误差 **0**。这是一次本地核验。打包器会在报告中记录各次运行的资源使用和通过状态。[打包器](competition/package_model.py) |
-| 影子运行中断 | 预测和 JSON 清单分开写入。重用前核对两者是否齐全，并校验股票支持、轮次、版本和哈希。对不完整目录，使用新的输出目录重跑。成绩单区分临时分数和已结算分数。[快照校验](competition/shadow_challenger.py) · [成绩单](competition/live_scorecard.py) |
-| 账户操作 | 离线研究无需凭据。只读成绩单和激活命令从运行环境读取认证信息。门限模块检查目标、版本、运行时、已分配状态和 webhook 冲突，只有显式激活命令可请求远端变更。成绩单可能含账户信息，应存放于受控目录。[激活门限](competition/model_upload_gate.py) |
+| Rerun data preparation | The preparer builds panels in a temporary directory and renames it on completion. On reruns it checks the source manifest, parameters, row counts and SHA-256 hashes. It preserves existing outputs when validation fails. Rebuild in a new directory. [Data preparer](competition/build_full_data.py) |
+| SEC rate limits or transient network failures | Set `SEC_USER_AGENT` to an application name and a monitored contact email. The default request timeout is 30 seconds. The client retries on transient network errors, HTTP 429 and 5xx responses and honors `Retry-After`. Cache writes use temporary files in the same directory and atomic replacement. [SEC client](example-scripts/signals/sec_fundamental/sec_client.py) |
+| Inspect inference cost | A November 19, 2026 packaging report recorded one local check of the weekly K512 model on 4,096 rows under Python 3.13.18 and LightGBM 4.7.0. Prediction took **3.37 seconds**, verification within the subprocess took **4.32 seconds**, peak RSS was **224.6 MiB**, and maximum absolute error was **0**. The packager records resource use and pass status for each check. [Packager](competition/package_model.py) |
+| Recover an interrupted shadow run | Predictions and JSON manifests are written separately. Before reuse, verify that both exist and that security coverage, round, version and hashes match. Rerun incomplete snapshots in a new output directory. The scorecard distinguishes provisional and settled scores. [Snapshot checks](competition/shadow_challenger.py) · [Scorecard](competition/live_scorecard.py) |
+| Work with account credentials | Offline research runs without credentials. The read-only scorecard and activation CLI read authentication from the environment. The activation gate checks the target, data version, runtime, assignment status and webhook conflicts. Store account scorecards in a restricted directory. [Activation gate](competition/model_upload_gate.py) |
 
-本项目以一次性 Python CLI 为运行单位。主要诊断接口是进程退出码、JSON 清单、逐期分数和标准输出。历史设计中的 Hybrid 外部提交仍是规划项。根目录缺少端到端 CI、统一锁文件、定时服务、自动告警及经演练的备份恢复流程。数据和模型包由运行者另行备份，Git 仅保存源码，无法重建全部历史实验证据。
+The project runs as on-demand Python CLIs. Exit codes, JSON manifests, per-era scores and stdout provide the main diagnostics. The hybrid external submission channel remains a design item. End-to-end CI, a shared dependency lockfile, scheduled services, alerting and rehearsed backup and recovery remain open. Reproducing historical results requires backups of the corresponding data and model bundles alongside the source.
 
-## 后续工作
+## Roadmap
 
-- **近期**　先补齐回放原始键的空值检查。让核心测试在干净检出中使用合成元数据，将依赖研究归档的集成测试单列，统一可移植的数据路径和依赖版本。
-- **中期**　逐轮绑定模型包、预测哈希及被选中的提交，标签成熟后在共同股票支持上验证前瞻增量。
-- **长期**　补齐历史证券映射和 SEC 覆盖审计。经多期独立证据支持的特征组，再进入组合与生产准入评估。
+- **Near term.** Check missing replay keys before conversion, use synthetic metadata for core tests in clean checkouts, identify integration tests that require research archives, and standardize portable data paths and dependency versions.
+- **Medium term.** Track the bundle, prediction hash and selected submission by round, then evaluate prospective lift on matched securities after labels mature.
+- **Long term.** Complete historical security mappings and SEC coverage audits. Use independent evidence across periods to decide which feature groups enter ensemble experiments and promotion review.
 
-进一步阅读可从架构盘点、数据治理和实验登记进入。贡献新实验时，应同时记录输入版本、训练截止日、验证折、证券覆盖和配对结果。[架构盘点](docs/architecture/COMPONENT_INVENTORY.md) · [数据治理](docs/data/DATA_GOVERNANCE.md) · [研究登记](docs/research/ALPHA_DISCOVERY_ENGINE.md)
+Contributions that add experiments should record the input version, training cutoff, validation folds, security coverage and paired results. [Component inventory](docs/architecture/COMPONENT_INVENTORY.md) · [Data governance](docs/data/DATA_GOVERNANCE.md) · [Research registry](docs/research/ALPHA_DISCOVERY_ENGINE.md)
 
-项目使用了上游 `example-scripts` 的代码及本地扩展。上游目录保留其 MIT 版权声明，第一方研究代码沿用仓库现有的版权边界，未在根目录追加新的许可证声明。公开发布前请按实际分发范围补充许可证和第三方归属说明。[上游项目](https://github.com/numerai/example-scripts) · [上游许可证](example-scripts/LICENSE.txt)
+This project incorporates upstream `example-scripts` code and local extensions. The upstream directory retains its MIT copyright and license notice. First-party research code has no separate root license declaration. [Upstream project](https://github.com/numerai/example-scripts) · [Upstream license](example-scripts/LICENSE.txt)
